@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor de cinco agentes</title>
+<meta name="claude:search" content="Panel en vivo con cinco paneles, uno por agente de IA, que dibujan en planta cinco alternativas estructurales de un edificio de oficinas (pórticos, núcleo central, placas en esquinas y otras), con verificación de deriva, torsión y tamaño de columna. Incluye un panel de coordinación y revisión, un registro de eventos y controles de pausa y velocidad. Los datos son una simulación. Parecido a un tablero de monitoreo de agentes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Mundo único oscuro. Disposición: cabecera, rejilla de 5 agentes + coordinador, registro de eventos. */
+:root{
+  --bg:#0e1116; --card:#161b22; --line:#2a313c; --text:#e6e9ee; --muted:#8b95a5;
+  --ok:#4cc38a; --bad:#f0616d;
+  --a1:#e8a05a; --a2:#4c9bf5; --a3:#46cbe0; --a4:#f2c94c; --a5:#ef6b83;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.45}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.wrap{max-width:1500px;margin:0 auto;padding:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.top h1{font-size:1.15rem;font-weight:600;margin:0;text-wrap:balance}
+.top .sub{color:var(--muted);font-size:.85rem;font-family:var(--mono);margin-top:2px}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.badge{font-family:var(--mono);font-size:.72rem;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--a4);background:#1b2029}
+button,select{font:inherit;font-size:.85rem;color:var(--text);background:#1d232c;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:#3a4351}
+button:focus-visible,select:focus-visible{outline:2px solid var(--a2);outline-offset:2px}
+button.primary{background:#243247;border-color:#35507a}
+.seg{display:inline-flex}
+.seg button{border-radius:0}
+.seg button:first-child{border-radius:8px 0 0 8px}
+.seg button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.seg button[aria-pressed=true]{background:#243247;border-color:#35507a;color:#fff}
+#liveStatus{min-height:1.2em;color:var(--a2)}
+</style>
+<header class="top">
+  <div>
+    <h1>Cinco agentes diseñan la estructura de un edificio de oficinas</h1>
+    <div class="sub">Planta típica 25 × 18 m · 6 ejes × 4 ejes · altura de piso 3,0 m · E.030 y E.060</div>
+    <div class="sub" id="liveStatus" aria-live="polite"></div>
+  </div>
+  <div class="ctrl">
+    <span class="badge" id="badge">Datos simulados</span>
+    <span class="seg" role="group" aria-label="Fuente de datos">
+      <button id="modeSim" type="button" aria-pressed="true">Simulación</button>
+      <button id="modeLive" type="button" aria-pressed="false">Canal en vivo</button>
+    </span>
+    <button id="btnPause" class="primary" type="button">Pausar</button>
+    <button id="btnReset" type="button">Reiniciar</button>
+    <label for="selSpeed" style="color:var(--muted);font-size:.85rem">Velocidad</label>
+    <select id="selSpeed">
+      <option value="1">1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+  </div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media (min-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1150px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.card .hd{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.card .nm{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.95rem;min-width:0}
+.card .dot{width:10px;height:10px;border-radius:3px;flex:none}
+.card .nm small{color:var(--muted);font-weight:400;font-family:var(--mono);font-size:.72rem}
+.pill{font-family:var(--mono);font-size:.7rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill.run{color:var(--a2);border-color:#2f4f7e}
+.pill.ok{color:var(--ok);border-color:#2b6a4e}
+.pill.bad{color:var(--bad);border-color:#7a3038}
+svg.plan{width:100%;height:auto;display:block;background:#10141a;border:1px solid var(--line);border-radius:8px}
+svg.plan text{font-family:var(--mono);font-size:10px;fill:#6f7a8b}
+.newel{animation:fadein .3s ease-out}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.cur{transition:transform .15s linear}
+.cand{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:.78rem;color:var(--muted);flex-wrap:wrap}
+.cand b{color:var(--text);font-weight:500}
+.bar{height:4px;background:#222a35;border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:2px;transition:width .2s linear}
+.checks{display:flex;flex-direction:column;gap:2px;min-height:86px;font-family:var(--mono);font-size:.76rem}
+.chk{display:grid;grid-template-columns:16px 1fr auto auto;gap:6px;align-items:baseline}
+.chk .mark{font-weight:600}
+.chk.ok .mark{color:var(--ok)}
+.chk.bad{color:#f6a6ad}
+.chk.bad .mark{color:var(--bad)}
+.chk .cv{color:var(--text)}
+.chk .cl{color:var(--muted)}
+.verdict{font-family:var(--mono);font-size:.78rem;min-height:1.3em}
+.verdict.ok{color:var(--ok)}
+.verdict.bad{color:var(--bad)}
+</style>
+<main class="grid" id="grid"></main>
+
+<style>
+.coord h2{font-size:.95rem;font-weight:600;margin:0}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tile{background:#10141a;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.tile .v{font-family:var(--mono);font-size:.92rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile .l{color:var(--muted);font-size:.72rem;line-height:1.25}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:.7rem;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:500;text-align:left;padding:3px 6px 5px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:4px 6px 4px 0;border-bottom:1px solid #1e252f;white-space:nowrap}
+td.num{text-align:right}
+.sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.st-ok{color:var(--ok)}.st-bad{color:var(--bad)}.st-run{color:var(--a2)}.st-wait{color:var(--muted)}
+tr.win td{background:#18261f}
+.rev{background:#10141a;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:.82rem;min-height:74px}
+.rev .t{font-family:var(--mono);font-size:.72rem;color:var(--muted);margin-bottom:3px}
+.rev strong{font-weight:600}
+</style>
+
+<style>
+.logbox{margin-top:14px}
+.logbox h2{font-size:.95rem;font-weight:600;margin:0 0 2px}
+.logbox p{margin:0 0 8px;color:var(--muted);font-size:.8rem;max-width:80ch}
+#log{background:#0b0e13;border:1px solid var(--line);border-radius:10px;padding:8px 10px;height:210px;overflow-y:auto;font-family:var(--mono);font-size:.72rem;line-height:1.5}
+#log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#log .tm{color:#5d6878;margin-right:8px}
+#log .ag{margin-right:8px;font-weight:600}
+</style>
+<section class="logbox">
+  <h2>Registro de eventos</h2>
+  <p>Cada agente publica un evento corto cada vez que coloca un elemento o revisa una norma, y los paneles se dibujan a partir de esos eventos. Los eventos de progreso no se muestran aquí.</p>
+  <div id="log" role="log" aria-live="off"></div>
+</section>
+
+</div>
+
+<script>
+//#MODEL-START
+const GX=[0,5,10,15,20,25], GY=[0,6,12,18], CX=12.5, CY=9, H=3;
+const LIM={drift:0.007, tors:1.3, col:0.60};
+function baseFrame(c){
+  const e=[];
+  for(const y of GY) for(const x of GX) e.push({kind:'col',x1:x,y1:y,x2:x,y2:y,s:c});
+  for(const y of GY) for(let i=0;i<GX.length-1;i++) e.push({kind:'beam',x1:GX[i],y1:y,x2:GX[i+1],y2:y});
+  for(const x of GX) for(let j=0;j<GY.length-1;j++) e.push({kind:'beam',x1:x,y1:GY[j],x2:x,y2:GY[j+1]});
+  return e;
+}
+const pl=(x1,y1,x2,y2)=>({kind:'placa',x1,y1,x2,y2});
+const ALTS=[
+  {id:1,key:'A',name:'Pórticos',color:'var(--a1)',total:640,wf:1.0,
+    states:[{c:.45},{c:.55},{c:.60},{c:.65}],
+    build:p=>baseFrame(p.c),
+    label:p=>`columnas ${f(p.c,2)} m`},
+  {id:2,key:'B',name:'Núcleo central',color:'var(--a2)',total:588,wf:.9,
+    states:[{L:2.5},{L:3.5},{L:4.5}],
+    build:p=>{const Ly=Math.min(6,1.2*p.L);return [...baseFrame(.5),
+      pl(CX-p.L/2,6,CX+p.L/2,6),pl(CX-p.L/2,12,CX+p.L/2,12),
+      pl(10,CY-Ly/2,10,CY+Ly/2),pl(15,CY-Ly/2,15,CY+Ly/2)];},
+    label:p=>`placas L = ${f(p.L,1)} m`},
+  {id:3,key:'C',name:'Placas en un lado',color:'var(--a3)',total:412,wf:1.1,
+    states:[{L:3,m:0},{L:4,m:0},{L:4,m:1}],
+    build:p=>{const L=p.L;const e=[...baseFrame(.5),
+      pl(0,4.5-L/2,0,4.5+L/2),pl(0,13.5-L/2,0,13.5+L/2),pl(0,0,L,0),pl(0,18,L,18)];
+      if(p.m) e.push(pl(25,4.5-L/2,25,4.5+L/2),pl(25,13.5-L/2,25,13.5+L/2),pl(25-L,0,25,0),pl(25-L,18,25,18));
+      return e;},
+    label:p=>`L = ${f(p.L,1)} m · ${p.m?'simétrico':'solo lado izquierdo'}`},
+  {id:4,key:'D',name:'Placas en esquinas',color:'var(--a4)',total:335,wf:.85,
+    states:[{L:2},{L:3},{L:3.8}],
+    build:p=>{const e=baseFrame(.45);
+      for(const cx of [0,25]) for(const cy of [0,18]){
+        const sx=cx===0?1:-1, sy=cy===0?1:-1;
+        e.push(pl(cx,cy,cx+sx*p.L,cy),pl(cx,cy,cx,cy+sy*p.L));
+      } return e;},
+    label:p=>`columnas 0,45 m · L = ${f(p.L,1)} m`},
+  {id:5,key:'E',name:'Placas en fachadas',color:'var(--a5)',total:521,wf:1.0,
+    states:[{L:3},{L:4},{L:5}],
+    build:p=>[...baseFrame(.5),
+      pl(CX-p.L/2,0,CX+p.L/2,0),pl(CX-p.L/2,18,CX+p.L/2,18),
+      pl(0,CY-p.L/2,0,CY+p.L/2),pl(25,CY-p.L/2,25,CY+p.L/2)],
+    label:p=>`placas L = ${f(p.L,1)} m`}
+];
+function f(n,d){const k=Math.pow(10,d);return (Math.round(n*k+1e-9*Math.sign(n))/k).toFixed(d).replace('.',',');}
+function metrics(els){
+  const cols=els.filter(e=>e.kind==='col'), c=cols[0].s, N=cols.length;
+  const sc=Math.pow(c/0.5,3);
+  let sx=N*sc, sy=N*sc, mx=N*sc*CY, my=N*sc*CX, conc=N*c*c*H;
+  for(const e of els){ if(e.kind!=='placa') continue;
+    const len=Math.hypot(e.x2-e.x1,e.y2-e.y1), k=4*Math.pow(len/3,3);
+    conc+=len*0.25*H;
+    if(e.y1===e.y2){ sx+=k; mx+=k*e.y1; } else { sy+=k; my+=k*e.x1; }
+  }
+  const ycr=mx/sx, xcr=my/sy;
+  const dx=0.31/sx, dy=0.31/sy;
+  const tors=1+2*Math.max(Math.abs(xcr-CX)/25,Math.abs(ycr-CY)/18);
+  const checks=[
+    {id:'dx',name:'Deriva X',val:dx,lim:LIM.drift,d:4,ok:dx<=LIM.drift,reason:`deriva X ${f(dx,4)} > ${f(LIM.drift,4)}`},
+    {id:'dy',name:'Deriva Y',val:dy,lim:LIM.drift,d:4,ok:dy<=LIM.drift,reason:`deriva Y ${f(dy,4)} > ${f(LIM.drift,4)}`},
+    {id:'to',name:'Torsión',val:tors,lim:LIM.tors,d:2,ok:tors<=LIM.tors,reason:`torsión ${f(tors,2)} > ${f(LIM.tors,2)}`},
+    {id:'co',name:'Columna máx.',val:c,lim:LIM.col,d:2,ok:c<=LIM.col+1e-9,reason:`columna ${f(c,2)} m > ${f(LIM.col,2)} m (arquitectura)`}
+  ];
+  return {dx,dy,tors,conc,col:c,checks,ok:checks.every(k=>k.ok)};
+}
+//#MODEL-END
+
+const S=18, OX=45, OY=42, NS='http://www.w3.org/2000/svg';
+const X=m=>OX+m*S, Y=m=>OY+m*S;
+const $=(s,r=document)=>r.querySelector(s);
+const TOTAL=ALTS.reduce((a,b)=>a+b.total,0);
+
+/* ---------- Bus de eventos ---------- */
+const bus={subs:[],on(fn){this.subs.push(fn)},emit(ev){ev.t=(performance.now()-run.t0)/1000;this.subs.forEach(fn=>fn(ev))}};
+
+/* ---------- Construcción de las tarjetas ---------- */
+const V={};
+function svgEl(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function buildCards(){
+  const grid=$('#grid'); grid.innerHTML='';
+  for(const a of ALTS){
+    const card=document.createElement('article'); card.className='card';
+    card.innerHTML=`
+      <div class="hd"><div class="nm"><span class="dot" style="background:${a.color}"></span>Agente ${a.id} · ${a.name}</div><span class="pill" data-r="pill">En espera</span></div>
+      <svg class="plan" viewBox="0 0 540 400" role="img" aria-label="Planta del agente ${a.id}: ${a.name}"></svg>
+      <div class="cand"><span data-r="cand">Candidata – de ${a.states.length}</span><span data-r="par"></span></div>
+      <div class="cand"><span data-r="cnt">Layouts probados 0 de ${a.total.toLocaleString('es-ES')} (0 %)</span></div>
+      <div class="bar"><i data-r="bar" style="background:${a.color}"></i></div>
+      <div class="checks" data-r="checks"></div>
+      <div class="verdict" data-r="verdict"></div>`;
+    grid.appendChild(card);
+    const svg=$('svg',card);
+    // rejilla estática
+    for(const x of GX){ svgEl('line',{x1:X(x),y1:Y(0)-8,x2:X(x),y2:Y(18)+8,stroke:'#262d38','stroke-dasharray':'3 4'},svg); }
+    for(const y of GY){ svgEl('line',{x1:X(0)-8,y1:Y(y),x2:X(25)+8,y2:Y(y),stroke:'#262d38','stroke-dasharray':'3 4'},svg); }
+    'ABCDEF'.split('').forEach((l,i)=>{const t=svgEl('text',{x:X(GX[i]),y:Y(0)-16,'text-anchor':'middle'},svg);t.textContent=l;});
+    GY.forEach((y,i)=>{const t=svgEl('text',{x:X(0)-20,y:Y(y)+3,'text-anchor':'middle'},svg);t.textContent=String(i+1);});
+    const dyn=svgEl('g',{},svg);
+    const cur=svgEl('g',{class:'cur',style:`transform:translate(${X(12.5)}px,${Y(9)}px)`,opacity:'0'},svg);
+    svgEl('polygon',{points:'0,0 0,13 3.6,9.6 6.6,16 9.2,14.8 6.2,8.4 11,8.4',fill:a.color,stroke:'#0e1116','stroke-width':'1'},cur);
+    svgEl('rect',{x:11,y:12,width:54,height:15,rx:3,fill:a.color},cur);
+    const tt=svgEl('text',{x:16,y:23.4,style:'fill:#0e1116;font-weight:600;font-size:9.5px'},cur); tt.textContent='Agente '+a.id;
+    V[a.id]={card,dyn,cur,pill:$('[data-r=pill]',card),cand:$('[data-r=cand]',card),par:$('[data-r=par]',card),
+      cnt:$('[data-r=cnt]',card),bar:$('[data-r=bar]',card),checks:$('[data-r=checks]',card),verdict:$('[data-r=verdict]',card)};
+  }
+  // coordinador
+  const co=document.createElement('article'); co.className='card coord';
+  co.innerHTML=`
+    <div class="hd"><div class="nm"><span class="dot" style="background:#e6e9ee"></span>Agente 6 · Revisor y coordinador</div><span class="pill" data-r="pill">En espera</span></div>
+    <div class="tiles">
+      <div class="tile"><div class="v" data-r="t1">0 de ${TOTAL.toLocaleString('es-ES')}</div><div class="l">Layouts probados (<span data-r="p1">0</span> %)</div></div>
+      <div class="tile"><div class="v" data-r="t2">0 de 5</div><div class="l">Agentes terminados (<span data-r="p2">0</span> %)</div></div>
+      <div class="tile"><div class="v" data-r="t3">0 de 5</div><div class="l">Alternativas que cumplen (<span data-r="p3">0</span> %)</div></div>
+    </div>
+    <div class="tw"><table><thead><tr><th>Alternativa</th><th>Estado</th><th class="num">Deriva</th><th class="num">Tors.</th><th class="num">m³/piso</th></tr></thead><tbody data-r="rows"></tbody></table></div>
+    <div class="rev" data-r="rev"><div class="t">Revisión</div>Espera a que los cinco agentes entreguen su alternativa.</div>`;
+  $('#grid').appendChild(co);
+  V.co={card:co,pill:$('[data-r=pill]',co),t1:$('[data-r=t1]',co),p1:$('[data-r=p1]',co),t2:$('[data-r=t2]',co),p2:$('[data-r=p2]',co),
+        t3:$('[data-r=t3]',co),p3:$('[data-r=p3]',co),rows:$('[data-r=rows]',co),rev:$('[data-r=rev]',co)};
+}
+
+/* ---------- Estado del coordinador ---------- */
+let R={};
+function resetState(){
+  R={};
+  for(const a of ALTS) R[a.id]={layouts:0,status:'wait',m:null,els:null,idx:0};
+  R.winner=null;
+}
+function pct(a,b){return Math.round(100*a/b);}
+function renderCoord(){
+  const sum=ALTS.reduce((s,a)=>s+R[a.id].layouts,0);
+  const done=ALTS.filter(a=>['ok','bad'].includes(R[a.id].status)).length;
+  const okn=ALTS.filter(a=>R[a.id].status==='ok').length;
+  V.co.t1.textContent=`${sum.toLocaleString('es-ES')} de ${TOTAL.toLocaleString('es-ES')}`; V.co.p1.textContent=pct(sum,TOTAL);
+  V.co.t2.textContent=`${done} de 5`; V.co.p2.textContent=pct(done,5);
+  V.co.t3.textContent=`${okn} de 5`; V.co.p3.textContent=pct(okn,5);
+  const lab={wait:['En espera','st-wait'],run:['Buscando','st-run'],ok:['Cumple','st-ok'],bad:['Sin solución','st-bad']};
+  V.co.rows.innerHTML=ALTS.map(a=>{
+    const r=R[a.id], m=r.m, l=lab[r.status];
+    return `<tr class="${R.winner===a.id?'win':''}"><td><span class="sw" style="background:${a.color}"></span>${a.key} · ${a.name}</td>
+      <td class="${l[1]}">${l[0]}</td>
+      <td class="num">${m?f(Math.max(m.dx,m.dy),4):'–'}</td>
+      <td class="num">${m?f(m.tors,2):'–'}</td>
+      <td class="num">${m?f(m.conc,1):'–'}</td></tr>`;}).join('');
+}
+
+/* ---------- Dibujo de eventos ---------- */
+function setPill(el,txt,cls){el.textContent=txt;el.className='pill '+(cls||'');}
+function addEl(a,ev){
+  const v=V[a.id], cls='newel';
+  if(ev.kind==='col'){ const s=ev.s*S*1.15;
+    svgEl('rect',{class:cls,x:X(ev.x1)-s/2,y:Y(ev.y1)-s/2,width:s,height:s,fill:'#cfd6e0'},v.dyn);
+  } else if(ev.kind==='beam'){
+    svgEl('line',{class:cls,x1:X(ev.x1),y1:Y(ev.y1),x2:X(ev.x2),y2:Y(ev.y2),stroke:'#4b5563','stroke-width':1.6},v.dyn);
+  } else {
+    svgEl('line',{class:cls,x1:X(ev.x1),y1:Y(ev.y1),x2:X(ev.x2),y2:Y(ev.y2),stroke:a.color,'stroke-width':6,'stroke-linecap':'butt'},v.dyn);
+  }
+  v.cur.setAttribute('opacity','1');
+  v.cur.style.transform=`translate(${X(ev.x2)+4}px,${Y(ev.y2)+4}px)`;
+}
+function updCount(a){
+  const v=V[a.id], n=R[a.id].layouts;
+  v.cnt.textContent=`Layouts probados ${n.toLocaleString('es-ES')} de ${a.total.toLocaleString('es-ES')} (${pct(n,a.total)} %)`;
+  v.bar.style.width=pct(n,a.total)+'%';
+}
+bus.on(ev=>{
+  const a=ALTS.find(x=>x.id===ev.agent), v=a&&V[a.id];
+  switch(ev.type){
+    case 'candidate_start':
+      v.dyn.innerHTML=''; v.checks.innerHTML=''; v.verdict.textContent=''; v.verdict.className='verdict';
+      v.cand.innerHTML=`Candidata <b>${ev.idx+1}</b> de ${ev.n||a.states.length}`; v.par.textContent=ev.label||a.label(ev.params);
+      setPill(v.pill,'Dibujando','run'); R[a.id].status='run'; R[a.id].idx=ev.idx; renderCoord(); break;
+    case 'element': addEl(a,ev); break;
+    case 'check': {
+      setPill(v.pill,'Verificando','run');
+      const d=document.createElement('div'); d.className='chk '+(ev.ok?'ok':'bad');
+      d.innerHTML=`<span class="mark">${ev.ok?'✓':'✗'}</span><span>${ev.name}</span><span class="cv">${f(ev.val,ev.d)}</span><span class="cl">≤ ${f(ev.lim,ev.d)}</span>`;
+      v.checks.appendChild(d); break; }
+    case 'candidate_result':
+      R[a.id].m=ev.metrics;
+      if(ev.ok){ v.verdict.textContent='✓ Cumple todas las verificaciones'; v.verdict.className='verdict ok'; }
+      else { v.verdict.textContent='✗ '+ev.reasons.join(' · '); v.verdict.className='verdict bad'; }
+      renderCoord(); break;
+    case 'progress': R[a.id].layouts=ev.layouts; updCount(a); renderCoord(); break;
+    case 'agent_done':
+      R[a.id].status=ev.ok?'ok':'bad'; R[a.id].els=ev.elements; R[a.id].m=ev.metrics; R[a.id].layouts=a.total; updCount(a);
+      setPill(v.pill,ev.ok?'Cumple':'Sin solución',ev.ok?'ok':'bad');
+      v.cur.setAttribute('opacity','0');
+      if(!ev.ok){ v.verdict.textContent='✗ Sin solución dentro de los límites: '+ev.reasons.join(' · '); v.verdict.className='verdict bad'; }
+      renderCoord(); break;
+    case 'review_start':
+      setPill(V.co.pill,'Revisando','run');
+      V.co.rev.innerHTML='<div class="t">Revisión</div>Recalculando cada alternativa desde sus elementos, sin usar los resultados del agente.'; break;
+    case 'review_check': {
+      const lines=V.co.rev.querySelectorAll('.rl').length;
+      const d=document.createElement('div'); d.className='rl';
+      d.style.cssText='font-family:var(--mono);font-size:.74rem;color:'+(ev.same?'var(--ok)':'var(--bad)');
+      d.textContent=`${ev.same?'✓':'✗'} ${ev.key}: recálculo ${ev.same?'coincide':'no coincide'} (${f(ev.conc,1)} m³/piso)`;
+      V.co.rev.appendChild(d); break; }
+    case 'review_done': {
+      if(ev.winner==null){ setPill(V.co.pill,'Listo','bad'); V.co.rev.innerHTML='<div class="t">Revisión terminada</div><strong>Ninguna alternativa cumple todas las verificaciones.</strong>'; break; }
+      R.winner=ev.winner; setPill(V.co.pill,'Listo','ok'); renderCoord();
+      const w=ALTS.find(x=>x.id===ev.winner);
+      V.co.rev.innerHTML=`<div class="t">Revisión terminada</div><strong>Alternativa propuesta: ${w.key} · ${w.name}</strong>, ${f(ev.cost,1)} m³/piso de concreto vertical. `+
+        (ev.second?`La siguiente que cumple es ${ev.second.key} · ${ev.second.name} con ${f(ev.second.cost,1)} m³/piso, solo ${f(ev.diff,1)} % más. Con una diferencia tan pequeña, la decisión final es del ingeniero.`:'')+
+        ` La alternativa A queda descartada porque necesita columnas de 0,65 m y el límite es 0,60 m.`;
+      break; }
+  }
+});
+
+/* ---------- Registro de eventos ---------- */
+const logEl=$('#log');
+function compact(ev){
+  const o={}; for(const k in ev){ if(k==='t') continue; const v=ev[k];
+    if(Array.isArray(v)) o[k]=`[${v.length}]`; else if(typeof v==='number') o[k]=Math.round(v*1000)/1000; else if(v&&typeof v==='object') o[k]='{…}'; else o[k]=v; }
+  return JSON.stringify(o);
+}
+bus.on(ev=>{
+  if(ev.type==='progress') return;
+  const d=document.createElement('div');
+  const a=ALTS.find(x=>x.id===ev.agent);
+  d.innerHTML=`<span class="tm">${ev.t.toFixed(1).padStart(5,' ')} s</span><span class="ag" style="color:${a?a.color:'var(--text)'}">${a?'Agente '+a.id:'Revisor'}</span>`;
+  const s=document.createElement('span'); s.textContent=compact(ev); d.appendChild(s);
+  logEl.appendChild(d);
+  while(logEl.childNodes.length>60) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop=logEl.scrollHeight;
+});
+
+/* ---------- Emisor simulado (aquí iría el canal real) ---------- */
+const run={id:0,paused:false,speed:1,t0:performance.now()};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function wait(ms,my){
+  let left=ms;
+  while(left>0){ if(my!==run.id) throw 0; await sleep(10); if(!run.paused) left-=10*run.speed; }
+  if(my!==run.id) throw 0;
+}
+async function runAgent(a,my){
+  const n=a.states.length;
+  await wait(150*a.id,my);
+  let last=null;
+  for(let i=0;i<n;i++){
+    const p=a.states[i], els=a.build(p);
+    bus.emit({type:'candidate_start',agent:a.id,idx:i,params:p});
+    for(let k=0;k<els.length;k++){
+      await wait((els[k].kind==='placa'?90:26)*a.wf,my);
+      bus.emit({type:'element',agent:a.id,...els[k]});
+      if(k%8===0) bus.emit({type:'progress',agent:a.id,layouts:Math.round(a.total*((i+0.7*k/els.length)/n)*0.97)});
+    }
+    const m=metrics(els); last={m,els};
+    for(const c of m.checks){ await wait(230,my); bus.emit({type:'check',agent:a.id,name:c.name,val:c.val,lim:c.lim,d:c.d,ok:c.ok}); }
+    const reasons=m.checks.filter(c=>!c.ok).map(c=>c.reason);
+    await wait(200,my);
+    bus.emit({type:'candidate_result',agent:a.id,idx:i,ok:m.ok,reasons,metrics:{dx:m.dx,dy:m.dy,tors:m.tors,conc:m.conc}});
+    bus.emit({type:'progress',agent:a.id,layouts:Math.round(a.total*((i+1)/n)*0.97)});
+    if(m.ok) break;
+    await wait(500,my);
+  }
+  const reasons=last.m.checks.filter(c=>!c.ok).map(c=>c.reason);
+  bus.emit({type:'agent_done',agent:a.id,ok:last.m.ok,reasons,elements:last.els,metrics:{dx:last.m.dx,dy:last.m.dy,tors:last.m.tors,conc:last.m.conc}});
+}
+async function reviewer(my){
+  await wait(600,my);
+  bus.emit({type:'review_start'});
+  await wait(900,my);
+  const cands=[];
+  for(const a of ALTS){
+    const r=R[a.id]; if(r.status!=='ok') continue;
+    const m=metrics(r.els); // recálculo independiente desde los elementos
+    const same=m.ok&&Math.abs(m.conc-r.m.conc)<1e-6;
+    bus.emit({type:'review_check',key:a.key,same,conc:m.conc});
+    if(same) cands.push({a,cost:m.conc});
+    await wait(380,my);
+  }
+  if(!cands.length){ bus.emit({type:'review_done',winner:null}); return; }
+  cands.sort((x,y)=>x.cost-y.cost);
+  const w=cands[0], s=cands[1];
+  await wait(500,my);
+  bus.emit({type:'review_done',winner:w.a.id,cost:w.cost,
+    second:s?{key:s.a.key,name:s.a.name,cost:s.cost}:null, diff:s?100*(s.cost-w.cost)/w.cost:0});
+}
+/* ---------- Modo y arranque ---------- */
+let mode='sim';
+function setMode(m){
+  mode=m;
+  $('#modeSim').setAttribute('aria-pressed',String(m==='sim'));
+  $('#modeLive').setAttribute('aria-pressed',String(m==='live'));
+  $('#badge').textContent=m==='sim'?'Datos simulados':'Datos del canal';
+  $('#badge').style.color=m==='sim'?'var(--a4)':'var(--ok)';
+}
+function setLiveStatus(t){ $('#liveStatus').textContent=t; }
+function begin(){
+  const my=++run.id; run.t0=performance.now(); run.paused=false; $('#btnPause').textContent='Pausar';
+  resetState(); buildCards(); renderCoord(); logEl.innerHTML=''; return my;
+}
+async function start(){
+  stopLive(); setMode('sim'); setLiveStatus('');
+  const my=begin();
+  try{
+    await Promise.all(ALTS.map(a=>runAgent(a,my)));
+    await reviewer(my);
+  }catch(e){ if(e!==0) console.error(e); }
+}
+
+/* ---------- Canal en vivo (Firebase Realtime Database, lectura por HTTP cada segundo) ----------
+   Un agente escribe en "control/estado" {run, expected:[ids]} y en "eventos/<run>-<seq>":
+   {run, seq, type:'candidate', agent, idx, n, label, c, placas:[[x1,y1,x2,y2]…], checks:[…], ok, reasons, metrics, layouts}
+   {run, seq, type:'agent_done', agent, ok}
+   El visor anima cada candidata con la misma cola de eventos que usa la simulación. */
+const L={unsubs:[],run:null,expected:[],buf:[],seen:new Set(),chain:{},last:{},cur:{},done:new Set(),my:0,reviewed:false,n:0};
+function stopLive(){
+  L.unsubs.forEach(u=>{try{ if(typeof u==='function') u(); }catch(e){}});
+  L.unsubs=[]; L.run=null; L.buf=[]; L.seen=new Set(); L.n=0; L.reviewed=false; L.done=new Set(); L.chain={}; L.last={}; L.cur={};
+}
+function newRun(c){
+  L.run=c.run; L.expected=c.expected||[1,2,3,4,5]; L.seen=new Set(); L.n=0; L.reviewed=false; L.done=new Set(); L.last={}; L.cur={};
+  L.my=begin(); L.chain={}; ALTS.forEach(a=>{L.chain[a.id]=Promise.resolve();});
+}
+async function playEvent(ev,my){
+  const a=ALTS.find(x=>x.id===ev.agent); if(!a) return;
+  if(ev.type==='candidate'){
+    const els=[...baseFrame(ev.c),...(ev.placas||[]).map(q=>pl(q[0],q[1],q[2],q[3]))];
+    L.last[a.id]=els;
+    bus.emit({type:'candidate_start',agent:a.id,idx:ev.idx,n:ev.n,label:ev.label,params:{}});
+    for(let k=0;k<els.length;k++){
+      await wait((els[k].kind==='placa'?90:26)*a.wf,my);
+      bus.emit({type:'element',agent:a.id,...els[k]});
+    }
+    bus.emit({type:'progress',agent:a.id,layouts:ev.layouts});
+    for(const c of (ev.checks||[])){ await wait(230,my); bus.emit({type:'check',agent:a.id,name:c.name,val:c.val,lim:c.lim,d:c.d,ok:c.ok}); }
+    await wait(200,my);
+    bus.emit({type:'candidate_result',agent:a.id,idx:ev.idx,ok:ev.ok,reasons:ev.reasons||[],metrics:ev.metrics});
+    L.cur[a.id]=ev;
+  } else if(ev.type==='agent_done'){
+    const last=L.cur[a.id];
+    bus.emit({type:'agent_done',agent:a.id,ok:ev.ok,reasons:last?(last.reasons||[]):[],elements:L.last[a.id]||[],metrics:last?last.metrics:null});
+    L.done.add(a.id);
+    if(!L.reviewed && L.expected.every(i=>L.done.has(i))){ L.reviewed=true; await reviewer(my); }
+  }
+}
+function drain(){
+  if(mode!=='live'||!L.run) return;
+  const my=L.my;
+  for(const ev of L.buf){
+    if(ev.run!==L.run) continue;
+    const key=ev.run+':'+ev.seq; if(L.seen.has(key)) continue;
+    L.seen.add(key); L.n++;
+    if(!L.chain[ev.agent]) continue;
+    L.chain[ev.agent]=L.chain[ev.agent].then(()=>playEvent(ev,my)).catch(e=>{ if(e!==0) console.error(e); });
+  }
+  setLiveStatus(`Conectado · corrida ${L.run} · ${L.n} eventos recibidos`);
+}
+const FB='https://visor-agentes-pinho-default-rtdb.firebaseio.com';
+async function startLive(){
+  stopLive(); setMode('live');
+  const my=begin();
+  setLiveStatus('Conectando al canal…');
+  let ok=false, busy=false;
+  const tick=async()=>{
+    if(busy||my!==run.id||mode!=='live') return; busy=true;
+    try{
+      const [c,e]=await Promise.all([fetch(FB+'/control/estado.json').then(r=>r.json()),fetch(FB+'/eventos.json').then(r=>r.json())]);
+      if(my!==run.id||mode!=='live') return;
+      if(!ok){ ok=true; setLiveStatus('Conectado. Esperando eventos del agente…'); }
+      if(c&&c.run){ if(c.run!==L.run) newRun(c); }
+      L.buf=Object.values(e||{}).filter(x=>x&&typeof x==='object').sort((x,y)=>(x.seq||0)-(y.seq||0));
+      drain();
+    }catch(err){ setLiveStatus('No se pudo leer el canal: '+((err&&err.message)||err)); }
+    finally{ busy=false; }
+  };
+  const id=setInterval(tick,1000); L.unsubs.push(()=>clearInterval(id));
+  tick();
+}
+
+$('#btnPause').addEventListener('click',()=>{run.paused=!run.paused;$('#btnPause').textContent=run.paused?'Reanudar':'Pausar';});
+$('#btnReset').addEventListener('click',()=>{ if(mode==='sim') start(); else startLive(); });
+$('#modeSim').addEventListener('click',start);
+$('#modeLive').addEventListener('click',startLive);
+$('#selSpeed').addEventListener('change',e=>{run.speed=Number(e.target.value);});
+if(location.hash==='#vivo') startLive(); else start();
+</script>
+</body>
+</html>
