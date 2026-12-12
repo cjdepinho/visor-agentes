@@ -273,7 +273,14 @@ function renderCoord(){
   const sum=ALTS.reduce((s,a)=>s+R[a.id].layouts,0);
   const done=ALTS.filter(a=>['ok','bad'].includes(R[a.id].status)).length;
   const okn=ALTS.filter(a=>R[a.id].status==='ok').length;
-  V.co.t1.textContent=`${sum.toLocaleString('es-ES')} de ${TOTAL.toLocaleString('es-ES')}`; V.co.p1.textContent=pct(sum,TOTAL);
+  if(mode==='live'){
+    V.co.t1.textContent=`${sum.toLocaleString('es-ES')}`;
+    V.co.t1.nextElementSibling.textContent='Análisis ejecutados en ETABS';
+  } else {
+    V.co.t1.textContent=`${sum.toLocaleString('es-ES')} de ${TOTAL.toLocaleString('es-ES')}`;
+    V.co.t1.nextElementSibling.innerHTML='Layouts probados (<span data-r="p1">0</span> %)';
+    V.co.p1=V.co.t1.nextElementSibling.querySelector('[data-r=p1]'); V.co.p1.textContent=pct(sum,TOTAL);
+  }
   V.co.t2.textContent=`${done} de 5`; V.co.p2.textContent=pct(done,5);
   V.co.t3.textContent=`${okn} de 5`; V.co.p3.textContent=pct(okn,5);
   const lab={wait:['En espera','st-wait'],run:['Buscando','st-run'],ok:['Cumple','st-ok'],bad:['Sin solución','st-bad']};
@@ -302,6 +309,14 @@ function addEl(a,ev){
 }
 function updCount(a){
   const v=V[a.id], n=R[a.id].layouts;
+  if(mode==='live'){
+    // datos reales: cada análisis es una corrida completa del modelo en ETABS
+    if(!R[a.id].nc){ v.cnt.textContent='Análisis en ETABS: esperando'; v.bar.style.width='0%'; return; }
+    const tot=R[a.id].nc, fin=['ok','bad'].includes(R[a.id].status);
+    v.cnt.textContent=`Análisis en ETABS: ${n.toLocaleString('es-ES')} de hasta ${tot.toLocaleString('es-ES')} candidatas`;
+    v.bar.style.width=(fin?100:pct(n,tot))+'%';
+    return;
+  }
   v.cnt.textContent=`Layouts probados ${n.toLocaleString('es-ES')} de ${a.total.toLocaleString('es-ES')} (${pct(n,a.total)} %)`;
   v.bar.style.width=pct(n,a.total)+'%';
 }
@@ -325,7 +340,7 @@ bus.on(ev=>{
       renderCoord(); break;
     case 'progress': R[a.id].layouts=ev.layouts; updCount(a); renderCoord(); break;
     case 'agent_done':
-      R[a.id].status=ev.ok?'ok':'bad'; R[a.id].els=ev.elements; R[a.id].m=ev.metrics; R[a.id].layouts=a.total; updCount(a);
+      R[a.id].status=ev.ok?'ok':'bad'; R[a.id].els=ev.elements; R[a.id].m=ev.metrics; if(mode!=='live') R[a.id].layouts=a.total; updCount(a);
       setPill(v.pill,ev.ok?'Cumple':'Sin solución',ev.ok?'ok':'bad');
       v.cur.setAttribute('opacity','0');
       if(!ev.ok){ v.verdict.textContent='✗ Sin solución dentro de los límites: '+ev.reasons.join(' · '); v.verdict.className='verdict bad'; }
@@ -456,6 +471,7 @@ function stopLive(){
 function newRun(c){
   L.run=c.run; L.expected=c.expected||[1,2,3,4,5]; L.seen=new Set(); L.n=0; L.reviewed=false; L.done=new Set(); L.last={}; L.cur={};
   L.my=begin(); L.chain={}; ALTS.forEach(a=>{L.chain[a.id]=Promise.resolve();});
+  ALTS.forEach(updCount); renderCoord();
 }
 async function playEvent(ev,my){
   const a=ALTS.find(x=>x.id===ev.agent); if(!a) return;
@@ -467,7 +483,7 @@ async function playEvent(ev,my){
       await wait((els[k].kind==='placa'?90:26)*a.wf,my);
       bus.emit({type:'element',agent:a.id,...els[k]});
     }
-    bus.emit({type:'progress',agent:a.id,layouts:ev.layouts});
+    R[a.id].nc=ev.n; bus.emit({type:'progress',agent:a.id,layouts:ev.idx+1});
     for(const c of (ev.checks||[])){ await wait(230,my); bus.emit({type:'check',agent:a.id,name:c.name,val:c.val,lim:c.lim,d:c.d,ok:c.ok}); }
     await wait(200,my);
     bus.emit({type:'candidate_result',agent:a.id,idx:ev.idx,ok:ev.ok,reasons:ev.reasons||[],metrics:ev.metrics});
@@ -495,6 +511,7 @@ const FB='https://visor-agentes-pinho-default-rtdb.firebaseio.com';
 async function startLive(){
   stopLive(); setMode('live');
   const my=begin();
+  ALTS.forEach(updCount); renderCoord();
   setLiveStatus('Conectando al canal…');
   let ok=false, busy=false;
   const tick=async()=>{
